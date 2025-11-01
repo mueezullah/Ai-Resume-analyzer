@@ -4,7 +4,11 @@ export function formatSize(bytes: number): string {
   const k = 1024;
   const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
 
+  // Determine the appropriate unit by calculating the log
   const i = Math.floor(Math.log(bytes) / Math.log(k));
 
+  // format with 2 decimal palces and round
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
 }
+
+export const generateUUID = () => crypto.randomUUID();
