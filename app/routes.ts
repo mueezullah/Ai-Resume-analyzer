@@ -5,4 +5,5 @@ export default [
   // below: first is path, and second is file
   route("/auth", "routes/auth.tsx"),
   route("/upload", "routes/upload.tsx"),
+  route("/resume/:id", "routes/resume.tsx")
 ] satisfies RouteConfig;
