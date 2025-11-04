@@ -65,7 +65,7 @@ const upload = () => {
       prepareInstructions({
         jobTitle,
         jobDescription,
-        AIResponseFormat: "Text",
+        // AIResponseFormat: "Text",
       }) // <- message
     );
 
