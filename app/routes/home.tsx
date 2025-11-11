@@ -31,10 +31,19 @@ export default function Home() {
 
       const resumes = (await kv.list("resume:*", true)) as KVItem[];
 
-      const parsedResumes = resumes?.map(
-        (resume) => JSON.parse(resume.value) as Resume
-      );
-      console.log("parsedResumes", parsedResumes)
+      const parsedResumes = resumes
+        ?.map((resume) => {
+          try {
+            const parsed = JSON.parse(resume.value);
+            // Filter out deleted resumes
+            return parsed.deleted ? null : (parsed as Resume);
+          } catch {
+            return null;
+          }
+        })
+        .filter((resume): resume is Resume => resume !== null);
+
+      console.log("parsedResumes", parsedResumes);
       setResumes(parsedResumes || []);
       setLoadingResumes(false);
     };
@@ -51,32 +60,39 @@ export default function Home() {
             <h2>No Resumes Found. Upload your first Resume to get feedback.</h2>
           ) : (
             <h2>Review your submissions and check AI-powered feedback.</h2>
-
           )}
         </div>
 
-          {loadingResumes && (
-            <div className="flex flex-col itmes-center justify-center">
-              <img 
-              src="/images/resume-scan-2.gif" 
-              alt="loading" 
-              className="w-[200px]" 
-              />
-            </div>
-          )}
-
+        {loadingResumes && (
+          <div className="flex flex-col itmes-center justify-center">
+            <img
+              src="/images/resume-scan-2.gif"
+              alt="loading"
+              className="w-[200px]"
+            />
+          </div>
+        )}
 
         {!loadingResumes && resumes.length > 0 && (
           <div className="resumes-section">
             {resumes.map((resume) => (
-              <ResumeCard key={resume.id} resume={resume} />
+              <ResumeCard
+                key={resume.id}
+                resume={resume}
+                onDelete={(id) => {
+                  setResumes((prev) => prev.filter((r) => r.id !== id));
+                }}
+              />
             ))}
           </div>
         )}
 
-        {!loadingResumes && resumes ?.length === 0 && (
+        {!loadingResumes && resumes?.length === 0 && (
           <div className="flex flex-col items-center justify-center mt-10 gap-4">
-            <Link to="/upload" className="primary-button w-fit text-xl font-semibold">
+            <Link
+              to="/upload"
+              className="primary-button w-fit text-xl font-semibold"
+            >
               Upload Resume
             </Link>
           </div>
