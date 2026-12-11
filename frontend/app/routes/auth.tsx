@@ -16,14 +16,14 @@ const auth = () => {
   const { isLoading, auth } = usePuterStore();
 
   const location = useLocation(); // from where we want to access next page
-  const next = location.search.split("next=")[1]; // to where we want to access next page
+  const next = location.search.split("next=")[1] || "/"; // to where we want to access next page
   const navigate = useNavigate(); // navigate the user
 
   useEffect(() => {
     if (auth.isAuthenticated) {
       navigate(next); // navigate to next
     }
-  }, [auth.isAuthenticated, next]);
+  }, [auth.isAuthenticated, next, navigate]);
 
   return (
     <main className="bg-[url('/images/bg-main.svg')] bg-cover min-h-screen flex items-center justify-center">
