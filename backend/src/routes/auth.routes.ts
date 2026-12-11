@@ -1,6 +1,13 @@
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import {
+  Router,
+  type CookieOptions,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
+import rateLimit from "express-rate-limit";
 import { SignJWT } from "jose";
 import { z } from "zod";
 import { env } from "../config/env.js";
@@ -9,7 +16,7 @@ import { users } from "../db/schema.js";
 import { AUTH_COOKIE_NAME, requireAuth } from "../middleware/requireAuth.js";
 
 const jwtSecret = new TextEncoder().encode(env.JWT_SECRET);
-const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+const COOKIE_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 7;
 
 const registerBodySchema = z.object({
   email: z
@@ -32,7 +39,7 @@ const loginBodySchema = z.object({
   password: z.string().min(1, "Password is required"),
 });
 
-function isCrossSiteRequest(req: FastifyRequest): boolean {
+function isCrossSiteRequest(req: Request): boolean {
   try {
     const frontendHost = new URL(env.FRONTEND_URL).hostname;
     const apiHost = (req.hostname || "").split(":")[0];
@@ -43,13 +50,13 @@ function isCrossSiteRequest(req: FastifyRequest): boolean {
   }
 }
 
-function getCookieOptions(req: FastifyRequest) {
+function getCookieOptions(req: Request): CookieOptions {
   if (env.NODE_ENV !== "production") {
     return {
       httpOnly: true,
       path: "/",
-      maxAge: COOKIE_MAX_AGE_SECONDS,
-      sameSite: "lax" as const,
+      maxAge: COOKIE_MAX_AGE_MS,
+      sameSite: "lax",
       secure: false,
     };
   }
@@ -57,8 +64,8 @@ function getCookieOptions(req: FastifyRequest) {
   return {
     httpOnly: true,
     path: "/",
-    maxAge: COOKIE_MAX_AGE_SECONDS,
-    sameSite: isCrossSiteRequest(req) ? ("none" as const) : ("lax" as const),
+    maxAge: COOKIE_MAX_AGE_MS,
+    sameSite: isCrossSiteRequest(req) ? "none" : "lax",
     secure: true,
   };
 }
@@ -72,17 +79,28 @@ async function signAuthToken(userId: string, email: string): Promise<string> {
     .sign(jwtSecret);
 }
 
-const authRateLimit = {
-  config: {
-    rateLimit: {
-      max: 10,
-      timeWindow: "15 minutes",
-    },
-  },
-};
+const authRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many authentication attempts, please try again later" },
+});
 
-export async function authRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/register", authRateLimit, async (req, reply) => {
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<void>
+) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    void fn(req, res, next).catch(next);
+  };
+}
+
+export const authRouter = Router();
+
+authRouter.post(
+  "/register",
+  authRateLimit,
+  asyncHandler(async (req, res) => {
     const { email, password } = registerBodySchema.parse(req.body);
 
     const existing = await db
@@ -92,7 +110,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       .limit(1);
 
     if (existing.length > 0) {
-      return reply.status(409).send({ error: "Email already registered" });
+      res.status(409).json({ error: "Email already registered" });
+      return;
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
@@ -107,16 +126,21 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       });
 
     if (!createdUser) {
-      return reply.status(500).send({ error: "Failed to create user" });
+      res.status(500).json({ error: "Failed to create user" });
+      return;
     }
 
     const token = await signAuthToken(createdUser.id, createdUser.email);
-    reply.setCookie(AUTH_COOKIE_NAME, token, getCookieOptions(req));
+    res.cookie(AUTH_COOKIE_NAME, token, getCookieOptions(req));
 
-    return reply.status(201).send({ user: createdUser });
-  });
+    res.status(201).json({ user: createdUser });
+  })
+);
 
-  app.post("/login", authRateLimit, async (req, reply) => {
+authRouter.post(
+  "/login",
+  authRateLimit,
+  asyncHandler(async (req, res) => {
     const { email, password } = loginBodySchema.parse(req.body);
 
     const [user] = await db
@@ -131,36 +155,43 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       .limit(1);
 
     if (!user) {
-      return reply.status(401).send({ error: "Invalid credentials" });
+      res.status(401).json({ error: "Invalid credentials" });
+      return;
     }
 
     const passwordValid = await bcrypt.compare(password, user.passwordHash);
     if (!passwordValid) {
-      return reply.status(401).send({ error: "Invalid credentials" });
+      res.status(401).json({ error: "Invalid credentials" });
+      return;
     }
 
     const token = await signAuthToken(user.id, user.email);
-    reply.setCookie(AUTH_COOKIE_NAME, token, getCookieOptions(req));
+    res.cookie(AUTH_COOKIE_NAME, token, getCookieOptions(req));
 
-    return reply.status(200).send({
+    res.status(200).json({
       user: {
         id: user.id,
         email: user.email,
         createdAt: user.createdAt,
       },
     });
-  });
+  })
+);
 
-  app.post("/logout", async (req, reply) => {
-    const { maxAge: _maxAge, ...clearOptions } = getCookieOptions(req);
-    reply.clearCookie(AUTH_COOKIE_NAME, clearOptions);
-    return reply.status(200).send({ ok: true });
-  });
+authRouter.post("/logout", (req, res) => {
+  const { maxAge: _maxAge, ...clearOptions } = getCookieOptions(req);
+  res.clearCookie(AUTH_COOKIE_NAME, clearOptions);
+  res.status(200).json({ ok: true });
+});
 
-  app.get("/me", { preHandler: [requireAuth] }, async (req, reply) => {
+authRouter.get(
+  "/me",
+  requireAuth,
+  asyncHandler(async (req, res) => {
     const authUser = req.user;
     if (!authUser) {
-      return reply.status(401).send({ error: "Unauthorized" });
+      res.status(401).json({ error: "Unauthorized" });
+      return;
     }
 
     const [user] = await db
@@ -174,9 +205,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       .limit(1);
 
     if (!user) {
-      return reply.status(401).send({ error: "Unauthorized" });
+      res.status(401).json({ error: "Unauthorized" });
+      return;
     }
 
-    return reply.status(200).send({ user });
-  });
-}
+    res.status(200).json({ user });
+  })
+);

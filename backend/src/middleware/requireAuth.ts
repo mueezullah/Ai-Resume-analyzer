@@ -1,4 +1,4 @@
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { NextFunction, Request, Response } from "express";
 import { jwtVerify } from "jose";
 import { env } from "../config/env.js";
 
@@ -9,28 +9,31 @@ export interface AuthUser {
   email: string;
 }
 
-declare module "fastify" {
-  interface FastifyRequest {
-    user?: AuthUser;
+declare global {
+  namespace Express {
+    interface Request {
+      user?: AuthUser;
+    }
   }
 }
 
 const jwtSecret = new TextEncoder().encode(env.JWT_SECRET);
 
 export async function requireAuth(
-  req: FastifyRequest,
-  reply: FastifyReply
+  req: Request,
+  res: Response,
+  next: NextFunction
 ): Promise<void> {
-  const token = req.cookies[AUTH_COOKIE_NAME];
-  if (!token) {
-    await reply.status(401).send({ error: "Unauthorized" });
+  const token = req.cookies?.[AUTH_COOKIE_NAME];
+  if (typeof token !== "string" || !token) {
+    res.status(401).json({ error: "Unauthorized" });
     return;
   }
 
   try {
     const { payload } = await jwtVerify(token, jwtSecret);
     if (typeof payload.sub !== "string" || typeof payload.email !== "string") {
-      await reply.status(401).send({ error: "Unauthorized" });
+      res.status(401).json({ error: "Unauthorized" });
       return;
     }
 
@@ -38,7 +41,8 @@ export async function requireAuth(
       id: payload.sub,
       email: payload.email,
     };
+    next();
   } catch {
-    await reply.status(401).send({ error: "Unauthorized" });
+    res.status(401).json({ error: "Unauthorized" });
   }
 }
