@@ -1,9 +1,11 @@
-import type { Route } from "./+types/home";
-import Navbar from "~/components/Navbar";
-import ResumeCard from "~/components/ResumeCard";
-import { usePuterStore } from "lib/puter";
 import { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router";
+import { Link } from "react-router";
+import { listResumes } from "lib/api";
+import { useAuthStore } from "lib/authStore";
+import Navbar from "~/components/Navbar";
+import LandingPage from "~/components/LandingPage";
+import ResumeCard from "~/components/ResumeCard";
+import type { Route } from "./+types/home";
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -13,48 +15,54 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function Home() {
-  const { auth, kv } = usePuterStore();
-  const navigate = useNavigate();
+  const { isAuthenticated, isLoading: authLoading } = useAuthStore();
 
   const [resumes, setResumes] = useState<Resume[]>([]);
-  const [loadingResumes, setLoadingResumes] = useState(false);
+  const [loadingResumes, setLoadingResumes] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!auth.isAuthenticated) {
-      navigate("/auth?next=/");
-    }
-  }, [auth.isAuthenticated]);
+    if (authLoading || !isAuthenticated) return;
 
-  useEffect(() => {
     const loadResumes = async () => {
       setLoadingResumes(true);
-
-      const resumes = (await kv.list("resume:*", true)) as KVItem[];
-
-      const parsedResumes = resumes
-        ?.map((resume) => {
-          try {
-            const parsed = JSON.parse(resume.value);
-            // Filter out deleted resumes
-            return parsed.deleted ? null : (parsed as Resume);
-          } catch {
-            return null;
-          }
-        })
-        .filter((resume): resume is Resume => resume !== null);
-
-      console.log("parsedResumes", parsedResumes);
-      setResumes(parsedResumes || []);
-      setLoadingResumes(false);
+      setErrorMessage(null);
+      try {
+        const data = await listResumes();
+        setResumes(data.resumes);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Failed to load resumes"
+        );
+      } finally {
+        setLoadingResumes(false);
+      }
     };
-    loadResumes();
-  }, []);
+
+    void loadResumes();
+  }, [authLoading, isAuthenticated]);
+
+  if (authLoading) {
+    return (
+      <main className="bg-[url('/images/bg-main.svg')] bg-cover min-h-screen flex items-center justify-center">
+        <img
+          src="/images/resume-scan-2.gif"
+          alt="loading"
+          className="w-[200px]"
+        />
+      </main>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <LandingPage />;
+  }
 
   return (
     <main className="bg-[url('/images/bg-main.svg')] bg-cover">
-      <Navbar></Navbar>
+      <Navbar />
       <section className="main-section">
-        <div className="page-heading py-16 ">
+        <div className="page-heading py-16">
           <h1>Track your Applications & Resume Ratings</h1>
           {!loadingResumes && resumes.length === 0 ? (
             <h2>Upload your first Resume to get feedback.</h2>
@@ -63,8 +71,14 @@ export default function Home() {
           )}
         </div>
 
+        {errorMessage && (
+          <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5 mb-6">
+            {errorMessage}
+          </p>
+        )}
+
         {loadingResumes && (
-          <div className="flex flex-col itmes-center justify-center">
+          <div className="flex flex-col items-center justify-center">
             <img
               src="/images/resume-scan-2.gif"
               alt="loading"
@@ -87,7 +101,7 @@ export default function Home() {
           </div>
         )}
 
-        {!loadingResumes && resumes?.length === 0 && (
+        {!loadingResumes && resumes.length === 0 && (
           <div className="flex flex-col items-center justify-center mt-10 gap-4">
             <Link
               to="/upload"

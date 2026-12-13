@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   isRouteErrorResponse,
   Links,
@@ -6,11 +7,9 @@ import {
   Scripts,
   ScrollRestoration,
 } from "react-router";
-
+import { useAuthStore } from "lib/authStore";
 import type { Route } from "./+types/root";
 import "./app.css";
-import { usePuterStore } from "lib/puter";
-import { useEffect } from "react";
 
 export const links: Route.LinksFunction = () => [
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -26,11 +25,11 @@ export const links: Route.LinksFunction = () => [
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const { init } = usePuterStore();
+  const checkAuth = useAuthStore((state) => state.checkAuth);
 
   useEffect(() => {
-    init();
-  }, [init]);
+    void checkAuth();
+  }, [checkAuth]);
 
   return (
     <html lang="en">
@@ -41,12 +40,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
       </head>
       <body>
-        <script src="https://js.puter.com/v2/"></script>
         {children}
         <ScrollRestoration />
         <Scripts />
       </body>
     </html>
+  );
+}
+
+export function HydrateFallback() {
+  return (
+    <main className="bg-[url('/images/bg-main.svg')] bg-cover min-h-screen flex items-center justify-center">
+      <img
+        src="/images/resume-scan-2.gif"
+        alt="Loading..."
+        className="w-[200px]"
+      />
+    </main>
   );
 }
 

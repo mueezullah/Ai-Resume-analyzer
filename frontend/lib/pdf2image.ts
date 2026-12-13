@@ -4,21 +4,20 @@ export interface PdfConversionResult {
   error?: string;
 }
 
-let pdfjsLib: any = null;
-let isLoading = false;
-let loadPromise: Promise<any> | null = null;
+type PdfJsLib = typeof import("pdfjs-dist");
 
-async function loadPdfJs(): Promise<any> {
+let pdfjsLib: PdfJsLib | null = null;
+let loadPromise: Promise<PdfJsLib> | null = null;
+
+async function loadPdfJs(): Promise<PdfJsLib> {
   if (pdfjsLib) return pdfjsLib;
   if (loadPromise) return loadPromise;
 
-  isLoading = true;
-  // @ts-expect-error - pdfjs-dist/build/pdf.mjs is not a module
-  loadPromise = import("pdfjs-dist/build/pdf.mjs").then((lib) => {
+  // @ts-expect-error - pdfjs-dist/build/pdf.mjs has no standalone declaration file
+  loadPromise = import("pdfjs-dist/build/pdf.mjs").then((lib: PdfJsLib) => {
     // Set the worker source to use local file
     lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
     pdfjsLib = lib;
-    isLoading = false;
     return lib;
   });
 

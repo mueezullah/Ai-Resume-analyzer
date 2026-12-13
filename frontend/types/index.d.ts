@@ -1,3 +1,9 @@
+interface User {
+  id: string;
+  email: string;
+  createdAt: string;
+}
+
 interface Job {
   title: string;
   description: string;
@@ -7,11 +13,13 @@ interface Job {
 
 interface Resume {
   id: string;
-  companyName?: string;
-  jobTitle?: string;
-  imagePath: string;
-  resumePath: string;
+  companyName?: string | null;
+  jobTitle?: string | null;
+  jobDescription?: string | null;
+  imageUrl: string | null;
+  resumeUrl: string;
   feedback: Feedback;
+  createdAt: string;
 }
 
 interface Feedback {

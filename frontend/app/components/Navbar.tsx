@@ -1,22 +1,20 @@
-import { Link, useNavigate } from "react-router";
-import { usePuterStore } from "lib/puter";
 import { useState } from "react";
+import { Link, useNavigate } from "react-router";
+import { useAuthStore } from "lib/authStore";
 
 const Navbar = () => {
-  const { auth } = usePuterStore();
+  const logout = useAuthStore((state) => state.logout);
   const navigate = useNavigate();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
-
-    // Wait 0.5 seconds before logging out
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    await auth.signOut();
-    navigate("/auth");
-
-    setIsLoggingOut(false);
+    try {
+      await logout();
+      navigate("/auth");
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   return (

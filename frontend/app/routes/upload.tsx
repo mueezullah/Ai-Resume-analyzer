@@ -1,117 +1,144 @@
-import Navbar from "~/components/Navbar";
-import { useState, type FormEvent } from "react";
-import FileUploader from "~/components/fileUploader";
-import { usePuterStore } from "lib/puter";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
+import { analyzeResume, ApiError } from "lib/api";
+import { useAuthStore } from "lib/authStore";
 import { convertPdfToImage } from "lib/pdf2image";
-import { generateUUID } from "lib/utils";
-import { prepareInstructions } from "../../constants";
+import FileUploader from "~/components/fileUploader";
+import Navbar from "~/components/Navbar";
 
-const upload = () => {
-  const { auth, isLoading, fs, ai, kv } = usePuterStore();
+const Upload = () => {
+  const { isAuthenticated, isLoading: authLoading } = useAuthStore();
   const navigate = useNavigate();
   const [isProcessing, setIsProcessing] = useState(false);
   const [statusText, setStatusText] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
 
-  const handleFileSelect = (file: File | null) => {
-    setFile(file);
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      navigate("/auth?next=/upload");
+    }
+  }, [authLoading, isAuthenticated, navigate]);
+
+  const handleFileSelect = (selectedFile: File | null) => {
+    setFile(selectedFile);
+    setErrorMessage(null);
   };
 
   const handleAnalyze = async ({
     companyName,
     jobTitle,
     jobDescription,
-    file,
+    pdfFile,
   }: {
     companyName: string;
     jobTitle: string;
     jobDescription: string;
-    file: File;
+    pdfFile: File;
   }) => {
     setIsProcessing(true);
+    setErrorMessage(null);
 
-    setStatusText("Uploading the file...");
-    const uploadedFile = await fs.upload([file]);
-    if (!uploadedFile) return setStatusText("Error: Failed to upload File");
+    try {
+      setStatusText("Converting to image...");
+      const imageResult = await convertPdfToImage(pdfFile);
+      if (!imageResult.file) {
+        throw new Error(imageResult.error || "Failed to convert PDF to image");
+      }
 
-    setStatusText("Converting to image...");
-    const imageFile = await convertPdfToImage(file);
-    if (!imageFile.file)
-      return setStatusText("Error: Failed to convert PDF to Image");
+      const previewFile =
+        imageResult.file.type === "image/png"
+          ? imageResult.file
+          : new File([imageResult.file], "preview.png", { type: "image/png" });
 
-    setStatusText("Uploading the image...");
-    const uploadedImage = await fs.upload([imageFile.file]);
-    if (!uploadedImage) return setStatusText("Error: Failed to upload Image");
+      setStatusText("Uploading & analyzing...");
+      const formData = new FormData();
+      formData.append("companyName", companyName);
+      formData.append("jobTitle", jobTitle);
+      formData.append("jobDescription", jobDescription);
+      formData.append("pdf", pdfFile);
+      formData.append("image", previewFile);
 
-    setStatusText("Preparing data...");
+      const { resume } = await analyzeResume(formData);
 
-    const uuid = generateUUID();
-    const data = {
-      id: uuid,
-      resumePath: uploadedFile.path,
-      imagePath: uploadedImage.path,
-      companyName,
-      jobTitle,
-      jobDescription,
-      feedback: "",
-    };
-    await kv.set(`resume:${uuid}`, JSON.stringify(data));
-
-    setStatusText("Analyzing...");
-
-    const feedback = await ai.feedback(
-      uploadedFile.path, // <- Path
-      prepareInstructions({
-        jobTitle,
-        jobDescription,
-        // AIResponseFormat: "Text",
-      }) // <- message
-    );
-
-    if (!feedback) return setStatusText("Error: Failed to analyze resume");
-
-    const feedbackText =
-      typeof feedback.message.content === "string"
-        ? feedback.message.content
-        : feedback.message.content[0].text;
-
-    data.feedback = JSON.parse(feedbackText);
-    await kv.set(`resume:${uuid}`, JSON.stringify(data));
-    setStatusText("Analysis Complete, redirecting....");
-    console.log(data);
-    navigate(`/resume/${uuid}`);
+      setStatusText("Analysis Complete, redirecting...");
+      navigate(`/resume/${resume.id}`);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Failed to analyze resume";
+      setErrorMessage(message);
+      setIsProcessing(false);
+      setStatusText("");
+    }
   };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget.closest("form");
-    if (!form) return;
+    const form = e.currentTarget;
     const formData = new FormData(form);
 
-    const companyName = formData.get("company-name") as string;
-    const jobTitle = formData.get("job-title") as string;
-    const jobDescription = formData.get("job-description") as string;
+    const companyName = ((formData.get("company-name") as string) || "").trim();
+    const jobTitle = ((formData.get("job-title") as string) || "").trim();
+    const jobDescription = (
+      (formData.get("job-description") as string) || ""
+    ).trim();
 
-    if (!file) return;
+    if (!companyName || !jobTitle || !jobDescription) {
+      setErrorMessage(
+        "Please fill in company name, job title, and job description."
+      );
+      return;
+    }
 
-    handleAnalyze({ companyName, jobTitle, jobDescription, file });
+    if (!file) {
+      setErrorMessage("Please select a PDF resume to upload.");
+      return;
+    }
+
+    void handleAnalyze({ companyName, jobTitle, jobDescription, pdfFile: file });
   };
+
+  if (authLoading) {
+    return (
+      <main className="bg-[url('/images/bg-main.svg')] bg-cover min-h-screen flex items-center justify-center">
+        <img
+          src="/images/resume-scan-2.gif"
+          alt="loading"
+          className="w-[200px]"
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="bg-[url('/images/bg-main.svg')] bg-cover">
-      <Navbar></Navbar>
+      <Navbar />
       <section className="main-section">
         <div className="page-heading py-16">
           <h1>Smart feedback for your dream job</h1>
           {isProcessing ? (
             <>
               <h2>{statusText}</h2>
-              <img src="/images/resume-scan.gif" className="w-full" />
+              <img
+                src="/images/resume-scan.gif"
+                alt="Analyzing resume"
+                className="w-full"
+              />
             </>
           ) : (
             <h2>Drop your resume for an ATS score & improvement tips</h2>
           )}
+
+          {errorMessage && (
+            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5 mt-4 w-full max-w-2xl">
+              {errorMessage}
+            </p>
+          )}
+
           {!isProcessing && (
             <form
               id="upload-form"
@@ -125,6 +152,7 @@ const upload = () => {
                   name="company-name"
                   id="company-name"
                   placeholder="Company Name"
+                  required
                 />
               </div>
               <div className="form-div">
@@ -134,6 +162,7 @@ const upload = () => {
                   name="job-title"
                   id="job-title"
                   placeholder="Job Title"
+                  required
                 />
               </div>
               <div className="form-div">
@@ -143,6 +172,7 @@ const upload = () => {
                   name="job-description"
                   id="job-description"
                   placeholder="Job Description"
+                  required
                 />
               </div>
               <div className="form-div">
@@ -151,7 +181,7 @@ const upload = () => {
               </div>
 
               <button className="primary-button" type="submit">
-                Analyze Button
+                Analyze Resume
               </button>
             </form>
           )}
@@ -161,4 +191,4 @@ const upload = () => {
   );
 };
 
-export default upload;
+export default Upload;

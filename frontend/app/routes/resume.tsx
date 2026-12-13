@@ -1,10 +1,10 @@
-import { usePuterStore } from "lib/puter";
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router";
-import { Link } from "react-router";
-import Summary from "../components/summary";
-import ATS from "../components/ATS";
+import { Link, useNavigate, useParams } from "react-router";
+import { ApiError, getResume } from "lib/api";
+import { useAuthStore } from "lib/authStore";
+import ATS from "~/components/ATS";
 import Details from "~/components/Details";
+import Summary from "~/components/summary";
 
 export const meta = () => [
   {
@@ -16,47 +16,55 @@ export const meta = () => [
   },
 ];
 
-const resume = () => {
-  const { auth, isLoading, fs, kv } = usePuterStore();
+const ResumeDetail = () => {
+  const { isAuthenticated, isLoading: authLoading } = useAuthStore();
   const { id } = useParams();
-  const [imageUrl, setImageUrl] = useState("");
-  const [resumeUrl, setResumeUrl] = useState("");
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
   const navigate = useNavigate();
 
+  const [resume, setResume] = useState<Resume | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
   useEffect(() => {
-    if (!isLoading && !auth.isAuthenticated) {
-      navigate(`/auth?next=/resume/${id}`);
+    if (!authLoading && !isAuthenticated) {
+      navigate(`/auth?next=/resume/${id ?? ""}`);
     }
-  }, [isLoading]);
+  }, [authLoading, isAuthenticated, id, navigate]);
 
   useEffect(() => {
+    if (authLoading || !isAuthenticated || !id) return;
+
     const loadResume = async () => {
-      const resume = await kv.get(`resume:${id}`);
-
-      if (!resume) return;
-
-      const data = JSON.parse(resume);
-
-      const resumeBlob = await fs.read(data.resumePath);
-      if (!resumeBlob) return;
-
-      const pdfBlob = new Blob([resumeBlob], { type: "application/pdf" });
-      const resumeUrl = URL.createObjectURL(pdfBlob);
-      setResumeUrl(resumeUrl);
-
-      const imageBlob = await fs.read(data.imagePath);
-      if (!imageBlob) return;
-      const imageUrl = URL.createObjectURL(imageBlob);
-      setImageUrl(imageUrl);
-
-      setFeedback(data.feedback);
-
-      console.log({ resumeUrl, imageUrl, feedback: data.feedback });
+      setNotFound(false);
+      setErrorMessage(null);
+      try {
+        const data = await getResume(id);
+        setResume(data.resume);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFound(true);
+          return;
+        }
+        setErrorMessage(
+          err instanceof Error ? err.message : "Failed to load resume"
+        );
+      }
     };
 
-    loadResume();
-  }, [id]);
+    void loadResume();
+  }, [authLoading, isAuthenticated, id]);
+
+  if (authLoading) {
+    return (
+      <main className="bg-[url('/images/bg-main.svg')] bg-cover min-h-screen flex items-center justify-center">
+        <img
+          src="/images/resume-scan-2.gif"
+          alt="loading"
+          className="w-[200px]"
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="!pt-0">
@@ -68,45 +76,68 @@ const resume = () => {
           </span>
         </Link>
       </nav>
-      <div className="flex flex-row w-full max-lg:flex-col-reverse">
-        <section className="feedback-section bg[url('/images/bg-small.svg')] bg-cover h-[100vh] sticky top-0 items-center justify-center">
-          {imageUrl && resumeUrl && (
-            <div className="animate-in fade-in duration-1000 bg-[#a7bff14d] p-4 rounded-2xl max-sm:m-0 h-[90%] max-w-xl:h-fit w-fit">
-              <a href={resumeUrl} target="_blank" rel="noopener noreferrer">
-                <img
-                  src={imageUrl}
-                  alt="resume"
-                  className="w-full h-full object-contain shadow-sm rounded-2xl"
-                  title="resume"
-                />
-              </a>
-            </div>
-          )}
-        </section>
 
-        {/* section for the feedback */}
-        <section className="feedback-section">
-          <h2 className="text-4xl font-bold !text-black">Resume Review</h2>
-          {feedback ? (
-            <div className="flex flex-col gap-8 animate-in fade-in duration-1000">
-              <Summary feedback={feedback} />
-              <ATS
-                score={feedback.ATS.score || 0}
-                suggestions={feedback.ATS.tips || []}
-              />
-              <Details feedback={feedback} />
-            </div>
-          ) : (
-            <img
-              src="/images/resume-scan-2.gif"
-              alt="image"
-              className="w-full"
-            />
-          )}
+      {notFound ? (
+        <section className="main-section py-20 text-center flex flex-col items-center gap-4">
+          <h2 className="text-3xl font-bold !text-black">Resume not found</h2>
+          <p className="text-gray-600">
+            This resume does not exist or you do not have access to it.
+          </p>
+          <Link to="/" className="primary-button w-fit px-6 py-2.5 font-medium">
+            Back to Homepage
+          </Link>
         </section>
-      </div>
+      ) : errorMessage ? (
+        <section className="main-section py-20 text-center flex flex-col items-center gap-4">
+          <p className="text-red-600 font-medium">{errorMessage}</p>
+          <Link to="/" className="primary-button w-fit px-6 py-2.5 font-medium">
+            Back to Homepage
+          </Link>
+        </section>
+      ) : (
+        <div className="flex flex-row w-full max-lg:flex-col-reverse">
+          <section className="feedback-section bg-[url('/images/bg-small.svg')] bg-cover h-[100vh] sticky top-0 items-center justify-center">
+            {resume?.imageUrl && resume?.resumeUrl && (
+              <div className="animate-in fade-in duration-1000 bg-[#a7bff14d] p-4 rounded-2xl max-sm:m-0 h-[90%] max-w-xl:h-fit w-fit">
+                <a
+                  href={resume.resumeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <img
+                    src={resume.imageUrl}
+                    alt="resume"
+                    className="w-full h-full object-contain shadow-sm rounded-2xl"
+                    title="resume"
+                  />
+                </a>
+              </div>
+            )}
+          </section>
+
+          <section className="feedback-section">
+            <h2 className="text-4xl font-bold !text-black">Resume Review</h2>
+            {resume?.feedback ? (
+              <div className="flex flex-col gap-8 animate-in fade-in duration-1000">
+                <Summary feedback={resume.feedback} />
+                <ATS
+                  score={resume.feedback.ATS.score || 0}
+                  suggestions={resume.feedback.ATS.tips || []}
+                />
+                <Details feedback={resume.feedback} />
+              </div>
+            ) : (
+              <img
+                src="/images/resume-scan-2.gif"
+                alt="Loading feedback"
+                className="w-full"
+              />
+            )}
+          </section>
+        </div>
+      )}
     </main>
   );
 };
 
-export default resume;
+export default ResumeDetail;

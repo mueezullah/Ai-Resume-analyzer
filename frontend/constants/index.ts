@@ -3,8 +3,9 @@ export const resumes: Resume[] = [
     id: "1",
     companyName: "Google",
     jobTitle: "Frontend Developer",
-    imagePath: "/images/resume_01.png",
-    resumePath: "/resumes/resume-1.pdf",
+    imageUrl: "/images/resume_01.png",
+    resumeUrl: "/resumes/resume-1.pdf",
+    createdAt: "2025-01-01T00:00:00.000Z",
     feedback: {
       overallScore: 85,
       ATS: {
@@ -33,8 +34,9 @@ export const resumes: Resume[] = [
     id: "2",
     companyName: "Microsoft",
     jobTitle: "Cloud Engineer",
-    imagePath: "/images/resume_02.png",
-    resumePath: "/resumes/resume-2.pdf",
+    imageUrl: "/images/resume_02.png",
+    resumeUrl: "/resumes/resume-2.pdf",
+    createdAt: "2025-01-01T00:00:00.000Z",
     feedback: {
       overallScore: 55,
       ATS: {
@@ -63,8 +65,9 @@ export const resumes: Resume[] = [
     id: "3",
     companyName: "Apple",
     jobTitle: "iOS Developer",
-    imagePath: "/images/resume_03.png",
-    resumePath: "/resumes/resume-3.pdf",
+    imageUrl: "/images/resume_03.png",
+    resumeUrl: "/resumes/resume-3.pdf",
+    createdAt: "2025-01-01T00:00:00.000Z",
     feedback: {
       overallScore: 75,
       ATS: {
