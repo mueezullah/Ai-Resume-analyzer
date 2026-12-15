@@ -29,8 +29,10 @@ const envSchema = z
     STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
     S3_BUCKET: z.string().optional(),
     S3_ENDPOINT: z.string().optional(),
+    S3_REGION: z.string().trim().min(1).default("us-east-1"),
     S3_ACCESS_KEY_ID: z.string().optional(),
     S3_SECRET_ACCESS_KEY: z.string().optional(),
+    S3_FORCE_PATH_STYLE: booleanFromEnv.default(false),
   })
   .superRefine((data, ctx) => {
     if (!data.AI_MOCK && (!data.GEMINI_API_KEY || !data.GEMINI_API_KEY.trim())) {
@@ -42,12 +44,7 @@ const envSchema = z
     }
 
     if (data.STORAGE_DRIVER === "s3") {
-      const s3Fields = [
-        "S3_BUCKET",
-        "S3_ENDPOINT",
-        "S3_ACCESS_KEY_ID",
-        "S3_SECRET_ACCESS_KEY",
-      ] as const;
+      const s3Fields = ["S3_BUCKET"] as const;
 
       for (const field of s3Fields) {
         if (!data[field] || !data[field].trim()) {
@@ -57,6 +54,22 @@ const envSchema = z
             message: `${field} is required when STORAGE_DRIVER is s3`,
           });
         }
+      }
+
+      const accessKeySet =
+        typeof data.S3_ACCESS_KEY_ID === "string" &&
+        data.S3_ACCESS_KEY_ID.trim().length > 0;
+      const secretKeySet =
+        typeof data.S3_SECRET_ACCESS_KEY === "string" &&
+        data.S3_SECRET_ACCESS_KEY.trim().length > 0;
+
+      if (accessKeySet !== secretKeySet) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["S3_ACCESS_KEY_ID"],
+          message:
+            "S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be set together",
+        });
       }
     }
   });

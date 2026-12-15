@@ -97,14 +97,22 @@ class S3StorageService implements StorageService {
 
   constructor() {
     this.bucket = env.S3_BUCKET!;
+    const accessKeyId = env.S3_ACCESS_KEY_ID?.trim();
+    const secretAccessKey = env.S3_SECRET_ACCESS_KEY?.trim();
+    const endpoint = env.S3_ENDPOINT?.trim();
+
     this.client = new S3Client({
-      region: "auto",
-      endpoint: env.S3_ENDPOINT!,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: env.S3_ACCESS_KEY_ID!,
-        secretAccessKey: env.S3_SECRET_ACCESS_KEY!,
-      },
+      region: env.S3_REGION,
+      ...(endpoint ? { endpoint } : {}),
+      forcePathStyle: env.S3_FORCE_PATH_STYLE,
+      ...(accessKeyId && secretAccessKey
+        ? {
+            credentials: {
+              accessKeyId,
+              secretAccessKey,
+            },
+          }
+        : {}),
     });
   }
 
